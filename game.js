@@ -167,21 +167,22 @@ let room=null,net=null,myId='me',netState='wait';
 const SITE=window.siteNet||null; // the standalone site has its own rooms; inside Claude the room is given
 function useRoom(r){room=r;netState=r?'on':'none';if(r)r.onPeers(()=>{if(room!==r)return;const m=r.peers().find(p=>p.sameTab);if(m&&m.peer!==myId){if(net&&net.host===myId)net.host=m.peer;myId=m.peer}},()=>{room=null;netState='none'})}
 function getRoom(){
- if(SITE){netState='off';const c=/^#r(\d{6})$/.exec(location.hash);if(c)joinRoom(c[1]);return}
+ if(SITE){netState='off';const c=/^#r(\d{6})$/.exec(location.hash);if(c)joinRoom(c[1]);addEventListener('hashchange',()=>{const h=/^#r(\d{6})$/.exec(location.hash);if(h&&!(room&&room.code===h[1]))joinRoom(h[1])});return}
  if(!window.claude||!claude.use){netState='none';return}
  setTimeout(()=>{if(netState==='wait')netState='none'},12000); // a visitor by link may never get an answer
  claude.use('room').then(useRoom).catch(()=>netState='none')}
-const WHY={missing:'לא מצאתי חדר עם הקוד הזה. בדקו את הקוד, ושהחדר עדיין פתוח אצל מי שפתח אותו.',full:'החדר מלא. אפשר עד 5 שחקנים.',blocked:'החדר קיים, אבל הרשת חוסמת את החיבור. נסו שאחת מכן תעבור מ־Wi-Fi לאינטרנט סלולרי, או להפך.',server:'לא הצלחתי להגיע לשירות החיבור. בדקו את האינטרנט ונסו שוב.',closed:'החדר נסגר.'};
+const WHY={full:'החדר מלא. אפשר עד 5 שחקנים.',server:'לא הצלחתי להגיע לשירות החיבור. בדקו שיש אינטרנט. אם יש, הרשת אולי חוסמת אותו: נסו לעבור מ־Wi-Fi לאינטרנט סלולרי, או להפך.'};
 let roomErr='',askN=0; // askN: only the latest request to enter a room counts
-async function openRoom(go){const k=++askN;leaveRoom();netState='wait';roomErr='';ovDraw&&ovDraw();try{const r=await go();if(k!==askN){r.leave();return}useRoom(r);saidLobby='';toast('נכנסתם לחדר '+r.code,true)}catch(e){if(k!==askN)return;console.warn('room',e);netState='off';roomErr=WHY[e]||WHY.server;if($('ov').hidden)openFriends()}ovDraw&&ovDraw()}
+let roomAt=0;
+async function openRoom(go){const k=++askN;if(mode==='game')toLobby();leaveRoom();netState='wait';roomErr='';ovDraw&&ovDraw();try{const r=await go();if(k!==askN){r.leave();return}useRoom(r);roomAt=performance.now();saidLobby='';toast('נכנסתם לחדר '+r.code,true)}catch(e){if(k!==askN)return;console.warn('room',e);netState='off';roomErr=WHY[e]||WHY.server;if($('ov').hidden)openFriends()}ovDraw&&ovDraw()}
 const joinRoom=c=>openRoom(()=>SITE.join(c)),makeRoom=()=>openRoom(()=>SITE.create());
 function leaveRoom(){if(room){const r=room;room=null;r.leave();clearOthers();myId='me'}netState='off'}
 function openFriends(){openOv('משחק עם חברים',()=>{
   if(netState==='wait')return rows([el('<p>מתחבר… זה יכול לקחת כמה שניות.</p>')]);
-  if(room){const url=location.href.split('#')[0]+'#r'+room.code,n=el(`<h2 style="font-size:52px;text-align:center;letter-spacing:4px" dir="ltr">${room.code}</h2>`);
+  if(room){const url=location.origin+location.pathname+'?v=3#r'+room.code,n=el(`<h2 style="font-size:52px;text-align:center;letter-spacing:4px" dir="ltr">${room.code}</h2>`);
     return rows([el('<p>זה קוד החדר. שלחו אותו לחברים, או שלחו להם את הקישור שמכניס ישר לחדר.</p>'),n,
       el('<button class="go">שליחת קישור לחברים</button>',async()=>{try{if(navigator.share){await navigator.share({title:'לילות הגחלת',text:'בואו לשחק איתי! קוד החדר: '+room.code,url});return}}catch(e){if(e.name==='AbortError')return}try{await navigator.clipboard.writeText(url);toast('הקישור הועתק')}catch(e){toast('הקוד הוא '+room.code)}}),
-      el('<p>אחר כך עומדים יחד על אותו משטח ולוחצים "שיגור יחד". השאירו את המשחק פתוח במסך.</p>'),el('<button>יציאה מהחדר</button>',()=>{leaveRoom();ovDraw&&ovDraw()})])}
+      el('<p>אחר כך עומדים יחד על אותו משטח ולוחצים "שיגור יחד". מותר לצאת לוואטסאפ כדי לשלוח את הקוד, ואז חוזרים למשחק.</p>'),el('<button>יציאה מהחדר</button>',()=>{leaveRoom();ovDraw&&ovDraw()})])}
   const inp0=el('<input id="code" inputmode="numeric" maxlength="6" autocomplete="off" dir="ltr" placeholder="123456" aria-label="קוד החדר" style="text-align:center;font-size:26px">');
   rows([roomErr?el(`<p role="alert" style="color:#ffc98a">${roomErr}</p>`):null,el('<button class="go">פתיחת חדר חדש</button>',makeRoom),el('<h3>יש לכם קוד מחברים?</h3>'),inp0,el('<button>כניסה לחדר</button>',()=>{const c=inp0.value.replace(/\D/g,'');if(c.length!==6){toast('קוד חדר הוא 6 ספרות');return}joinRoom(c)}),el('<p>לא צריך חשבון. מי שמכיר את הקוד יכול להיכנס, אז שלחו אותו רק לחברים.</p>')])})}
 const lobbyPeers=()=>room?room.peers():[];
@@ -490,7 +491,7 @@ let padSig='';
 function joinGame(){const g=openGames()[0];if(!g||launching)return;launch(null,{id:g.id,leader:g.host})}
 function campNet(){ // tells the player plainly whether friends can appear here
   const g=openGames()[0],n=[...others].length,b=$('bJoin');hide('bJoin',!g||!!launching);if(g){const t=g.who?`הצטרפו למשחק של ${g.who}`:'הצטרפו למשחק של חברים';if(b.textContent!==t)b.textContent=t}
-  if(SITE){const x=`חדר ${room&&room.code}: `;$('bRoom').hidden=!!launching;const u=netState==='wait'||(room&&!online())?'מתחבר לחדר…':!room?'אתם משחקים לבד. כדי לשחק יחד פותחים חדר':n?x+(n===1?'יש איתכם עוד שחקן אחד':`יש איתכם עוד ${n} שחקנים`):x+'מחכים לחברים';if($('lnet').textContent!==u)$('lnet').textContent=u;const v=room?'קוד החדר':'משחק עם חברים';if($('bRoom').textContent!==v)$('bRoom').textContent=v;return}
+  if(SITE){const x=`חדר ${room&&room.code}: `;$('bRoom').hidden=!!launching;const u=netState==='wait'||(room&&!online())?'מתחבר לחדר…':!room?'אתם משחקים לבד. כדי לשחק יחד פותחים חדר':n?x+(n===1?'יש איתכם עוד שחקן אחד':`יש איתכם עוד ${n} שחקנים`):room.away&&room.away()?x+'חבר יצא לרגע מהמשחק. מחכים שיחזור':performance.now()-roomAt<12000?x+'מחכים לחברים':x+'אין כאן עוד אף אחד. ודאו שאצל כולם אותו קוד ושהמשחק פתוח על המסך';if($('lnet').textContent!==u)$('lnet').textContent=u;const v=room?'קוד החדר':'משחק עם חברים';if($('bRoom').textContent!==v)$('bRoom').textContent=v;return}
   const t=netState==='wait'||(netState==='on'&&!online())?'מתחבר לחברים…':netState==='none'?'אתם משחקים לבד. מי שנכנס רק דרך קישור לא מתחבר לחברים: צריך הזמנה אישית וחשבון Claude':n?`מחובר. יש איתכם במחנה ${n===1?'עוד שחקן אחד':`עוד ${n} שחקנים`}`:'מחובר. אין כרגע עוד שחקנים במחנה';if($('lnet').textContent!==t)$('lnet').textContent=t}
 function padPanel(){if(mode==='lobby')campNet();const s=mode==='lobby'&&me.pad&&!launching;if(!s){hide('pad',true);padSig='';return}
   const m=padMates(),sv0=saved(),on=netState==='on'&&online(),mates=me.pad>1&&m.length>1,sig=[me.pad,m.length,netState,on,!!sv0].join();if(sig===padSig)return;padSig=sig;const p=$('pad');p.hidden=false;
